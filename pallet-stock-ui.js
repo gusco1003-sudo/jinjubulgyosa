@@ -13,7 +13,7 @@
    const current=JinjuPalletCore.calculate(state,now,now,now);
    $('palletRule').textContent=`${current.effectiveDate}부터 제품 이력으로 재계산 · 이전 날짜는 기존 원장 유지 · 등록된 박스 적재 기준을 사용한 혼적 환산 수량`;
    $('palletSummary').innerHTML=`<div>현재 보관<strong>${current.current} PLT</strong></div><div>품목별 환산 합계<strong>${current.equivalent.toFixed(3)} PLT</strong></div><div>현재 잔량 기준 1일 보관료<strong>${won(current.current*state.settings.storageFee)}</strong></div>`;
-   $('palletProducts').innerHTML=current.products.map(p=>`<tr><td>${esc(p.name)}</td><td>${p.balance}</td><td>${p.boxesPerPallet||'—'}</td><td>${p.balance?(p.balance/p.boxesPerPallet).toFixed(3):'0.000'}</td></tr>`).join('');
+   $('palletProducts').innerHTML=current.products.map(p=>`<tr><td>${esc(p.name)}</td><td>${p.balance}</td><td>${p.boxesPerPallet||'—'}</td><td>${JinjuPalletCore.excluded(p,now)?'보관료 제외':p.balance?(p.balance/p.boxesPerPallet).toFixed(3):'0.000'}</td></tr>`).join('');
   }catch(e){
    $('palletRule').textContent=e.message;
    $('palletSummary').textContent='현재 재고 확인 필요';

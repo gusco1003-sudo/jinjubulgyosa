@@ -5,10 +5,12 @@
  const valid=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
  const next=d=>new Date(Date.parse(d+'T00:00:00Z')+86400000).toISOString().slice(0,10);
  function delta(e){return e.type==='in'?Number(e.qty||0):e.method==='courier'||e.method==='box'?-Number(e.deductPlt||0):-Number(e.qty||0);}
- function equivalent(products,balances){
+ function excluded(p,day){return valid(p.storageExcludedFrom)&&valid(day)&&day>=p.storageExcludedFrom;}
+ function equivalent(products,balances,day){
   let total=0;
   for(const p of products){const q=balances[p.id]||0,c=Number(p.boxesPerPallet);
    if(!Number.isSafeInteger(q)||q<0)throw Error(p.name+': 날짜별 박스 재고를 확인하세요.');
+   if(excluded(p,day))continue;
    if(q&&(!Number.isSafeInteger(c)||c<=0))throw Error(p.name+': 1 PLT당 BOX 기준을 입력하세요.');
    if(q)total+=q/c;
   }
@@ -40,7 +42,7 @@
    let qty=legacy,basis='ledger';current=ledger;
    if(hasProducts&&day>=inv.deductionStartDate){
     let r;
-    try{r=equivalent(products,balances);}
+    try{r=equivalent(products,balances,day);}
     catch(error){throw Error(day+' · '+error.message);}
     qty=r.pallets;current=r.pallets;finalEquivalent=r.equivalent;basis='boxes';
    }
@@ -51,5 +53,5 @@
   }
   return {total:days.reduce((n,d)=>n+d.amount,0),plDays:days.reduce((n,d)=>n+d.qty,0),segments,days,current,equivalent:finalEquivalent,effectiveDate:hasProducts?inv.deductionStartDate:null,products:products.map(p=>({...p,balance:balances[p.id]}))};
  }
- const api={calculate,equivalent};if(typeof module==='object'&&module.exports)module.exports=api;else root.JinjuPalletCore=api;
+ const api={calculate,equivalent,excluded};if(typeof module==='object'&&module.exports)module.exports=api;else root.JinjuPalletCore=api;
 })(typeof window==='object'?window:globalThis);

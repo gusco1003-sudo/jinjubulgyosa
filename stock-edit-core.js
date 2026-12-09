@@ -10,15 +10,23 @@
   P.calculate(data,data.productStock.baselineDate,end,end);
   return data;
  }
- function setQuantity(data,productId,value,today,id){
+ function setQuantity(data,productId,value,today,id,options={}){
   const p=S.balances(data).find(p=>p.id===productId),q=Number(value);
   if(!p)throw Error('제품을 찾을 수 없습니다.');
   if(String(value).trim()===''||!Number.isSafeInteger(q)||q<0||q>1000000)throw Error('현재 BOX는 0~1,000,000 사이의 정수로 입력하세요.');
   if(today<data.productStock.deductionStartDate)throw Error('재고 기준일 이후에 수정할 수 있습니다.');
-  if(q===p.balance)throw Error('현재 재고와 같은 수량입니다.');
+
   const next=copy(data);next.productStock.movements=list(next.productStock.movements);
   if(next.productStock.movements.some(m=>m.id===id))throw Error('중복 저장 요청입니다.');
-  next.productStock.movements.push({id,date:today,productId,quantity:q-p.balance,reason:`재고 수정 · ${p.balance} → ${q} BOX`,kind:'quantity-edit',before:p.balance,after:q,createdAt:Date.now()});
+  const product=list(next.productStock.products).find(x=>x.id===productId);
+  if(options.capacity!==undefined&&!(Number(product.boxesPerPallet)>0)){
+   const capacity=Number(options.capacity);
+   if(!Number.isSafeInteger(capacity)||capacity<=0||capacity>1000000)throw Error('1 PLT당 BOX 기준을 1 이상의 정수로 입력하세요.');
+   product.boxesPerPallet=capacity;
+  }
+  if(options.excludeStorage===true&&!product.storageExcludedFrom)product.storageExcludedFrom=today;
+  if(q===p.balance&&JSON.stringify(product)===JSON.stringify(list(data.productStock.products).find(x=>x.id===productId)))throw Error('현재 재고와 같은 수량입니다.');
+  if(q!==p.balance)next.productStock.movements.push({id,date:today,productId,quantity:q-p.balance,reason:`재고 수정 · ${p.balance} → ${q} BOX`,kind:'quantity-edit',before:p.balance,after:q,createdAt:Date.now()});
   return validate(next,today);
  }
  function records(data){
