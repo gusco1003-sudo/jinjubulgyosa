@@ -17,9 +17,35 @@
   // Round only after combining mixed pallets. Avoid binary noise at integers.
   return {equivalent:total,pallets:Math.ceil(total-1e-9)};
  }
+ function rules(data){
+  const result=list(data.storagePalletRules);
+  for(const r of result)if(!valid(r.from)||!Number.isSafeInteger(r.qty)||r.qty<0||r.qty>1000000||(r.mode!=='fixed'&&r.mode!=='follow')||(r.mode==='fixed'&&(!valid(r.to)||r.to<r.from))||(r.mode==='follow'&&(!Number.isSafeInteger(r.basePallets)||r.basePallets<0)))throw Error('보관 수량 수정 기준을 확인하세요.');
+  return result.sort((a,b)=>a.from.localeCompare(b.from));
+ }
+ function setRule(data,input,today){
+  if(!valid(today)||!valid(input.from)||input.from>today)throw Error('적용 시작일은 오늘까지의 날짜로 입력하세요.');
+  const qty=Number(input.qty),mode=input.mode;
+  if(String(input.qty).trim()===''||!Number.isSafeInteger(qty)||qty<0||qty>1000000)throw Error('보관 수량은 0 이상의 정수로 입력하세요.');
+  if(mode!=='fixed'&&mode!=='follow')throw Error('적용 방식을 선택하세요.');
+  if(mode==='fixed'&&(!valid(input.to)||input.to<input.from||input.to>today))throw Error('종료일은 시작일 이후, 오늘까지로 입력하세요.');
+  const next=JSON.parse(JSON.stringify(data)),existing=rules(data),record={id:input.id,from:input.from,mode,qty,createdAt:Date.now()};
+  if(mode==='fixed')record.to=input.to;
+  else {
+   const raw=calculate({...data,storagePalletRules:[]},input.from,input.from,input.from).days[0];
+   if(!raw)throw Error('해당 날짜의 재고 기준이 없습니다.');
+   record.basePallets=raw.qty;
+  }
+  const same=r=>r.from===record.from&&r.mode===record.mode&&(mode==='follow'||r.to===record.to);
+  if(existing.some(r=>!same(r)&&r.mode==='fixed'&&mode==='fixed'&&r.from<=record.to&&record.from<=r.to))throw Error('이미 등록된 기간과 겹칩니다. 같은 시작일·종료일로 수정하세요.');
+  next.storagePalletRuleHistory=[...list(next.storagePalletRuleHistory),...existing.filter(same)];
+  next.storagePalletRules=[...existing.filter(r=>!same(r)),record];rules(next);
+  calculate(next,input.from,today,today);
+  return next;
+ }
  function calculate(data,from,to,asOf){
   if(!valid(from)||!valid(to)||!valid(asOf))throw Error('정산 날짜를 확인하세요.');
   to=to<asOf?to:asOf;
+  const adjustments=rules(data);
   const events=list(data.events),inv=data.productStock,products=list(inv?.products),hasProducts=!!inv&&valid(inv.baselineDate)&&valid(inv.deductionStartDate);
   const startCandidates=events.filter(e=>valid(e.date)).map(e=>e.date);
   if(hasProducts)startCandidates.push(inv.baselineDate);
@@ -46,12 +72,14 @@
     catch(error){throw Error(day+' · '+error.message);}
     qty=r.pallets;current=r.pallets;finalEquivalent=r.equivalent;basis='boxes';
    }
-   const row={date:day,qty,legacy,rate,amount:qty*rate,basis};days.push(row);
+   const rawQty=qty,adjustment=adjustments.filter(r=>r.from<=day&&(r.mode==='follow'||day<=r.to)).at(-1);
+   if(adjustment){qty=adjustment.mode==='fixed'?adjustment.qty:Math.max(0,rawQty+adjustment.qty-adjustment.basePallets);current=qty;basis=adjustment.mode==='fixed'?'fixed':'follow';}
+   const row={date:day,qty,rawQty,legacy,rate,amount:qty*rate,basis};days.push(row);
    const last=segments[segments.length-1];
    if(last&&last.balance===qty&&last.basis===basis){last.end=day;last.days++;last.fee+=row.amount;}
    else segments.push({start:day,end:day,balance:qty,days:1,fee:row.amount,rate,basis});
   }
   return {total:days.reduce((n,d)=>n+d.amount,0),plDays:days.reduce((n,d)=>n+d.qty,0),segments,days,current,equivalent:finalEquivalent,effectiveDate:hasProducts?inv.deductionStartDate:null,products:products.map(p=>({...p,balance:balances[p.id]}))};
  }
- const api={calculate,equivalent,excluded};if(typeof module==='object'&&module.exports)module.exports=api;else root.JinjuPalletCore=api;
+ const api={calculate,equivalent,excluded,setRule};if(typeof module==='object'&&module.exports)module.exports=api;else root.JinjuPalletCore=api;
 })(typeof window==='object'?window:globalThis);
