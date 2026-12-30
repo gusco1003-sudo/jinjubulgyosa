@@ -156,11 +156,15 @@
             </select>
           </label>
           <label class="text-xs text-[var(--ink-soft)] col-span-1">PLT 수량<input type="number" min="1" id="inQty" class="w-full mt-1"></label>
+          <label class="col-span-2 flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold" style="background:#eff6ff;color:#1e40af;cursor:pointer">
+            <input type="checkbox" id="inMixed" onchange="updateInFeePreview()" style="width:18px;height:18px;min-height:0;padding:0;accent-color:#1d4ed8">
+            혼적 <span class="text-xs font-normal" id="inMixedRate">20FT · 250,000원/회</span>
+          </label>
           <label class="text-xs text-[var(--ink-soft)] col-span-2">메모<input type="text" id="inMemo" placeholder="선택입력" class="w-full mt-1"></label>
         </div>
         <div id="inFeePreview" class="hint"></div>
         <button onclick="addEvent('in')" class="btn-primary w-full mt-3 py-2 rounded-lg font-bold text-sm">입고 등록</button>
-        <p class="hint">※ 기본 하차비는 컨테이너 1회 기준입니다. 혼적 등 개별 요금은 관리자 입출고 내역의 수정에서 변경하세요. 입고 상품은 제품별 재고에서도 BOX 입고를 등록해야 보관 PLT와 보관료에 반영됩니다.</p>
+        <p class="hint">※ 기본 하차비는 컨테이너 1회 기준입니다. 혼적은 20FT에만 적용됩니다. 금액은 부가세 별도입니다. 입고 상품은 제품별 재고에서도 BOX 입고를 등록해야 보관 PLT와 보관료에 반영됩니다.</p>
       </div>
 
       <div class="card p-4">
@@ -515,7 +519,7 @@ function stockDelta(e){
 
 function eventTypeLabel(e){
   if(e.type === 'in'){
-    return (e.containerSize === '40ft') ? '40FT 컨테이너' : '20FT 컨테이너';
+    return e.containerSize === '40ft' ? '40FT 컨테이너' : e.mixedLoad === true ? '20FT 컨테이너 · 혼적' : '20FT 컨테이너';
   }
   if(e.method === 'korean') return '한국파렛트';
   if(e.method === 'general') return '일반파렛트';
@@ -554,9 +558,17 @@ function toggleOutFields(){
   updateOutFeePreview();
 }
 
+// Store the agreed total on the event so every report reads the same fee.
+function mixedInbound(size, checked){
+  return size==='20ft' && checked ? {mixedLoad:true, unloadFeeOverride:250000} : {};
+}
 function updateInFeePreview(){
   const size = document.getElementById('inContainerSize').value;
-  const fee = state.settings.containerFee[size] || 0;
+  const mixed = document.getElementById('inMixed');
+  mixed.disabled = size!=='20ft';
+  if(mixed.disabled) mixed.checked=false;
+  document.getElementById('inMixedRate').textContent=mixed.disabled?'20FT만 선택 가능':'20FT · '+won(mixedInbound('20ft',true).unloadFeeOverride)+'/회';
+  const fee = eventFee({type:'in',containerSize:size,...mixedInbound(size,mixed.checked)});
   const el = document.getElementById('inFeePreview');
   if(!el) return;
   if(fee === 0){
@@ -610,11 +622,14 @@ function addEvent(type){
 
     state.events.push({
       id: 'e'+Date.now()+Math.random().toString(36).slice(2,6),
-      type: 'in', date, time, product, containerSize, qty, memo
+      type: 'in', date, time, product, containerSize, qty, memo,
+      ...mixedInbound(containerSize, document.getElementById('inMixed').checked)
     });
 
     document.getElementById('inQty').value = '';
     document.getElementById('inMemo').value = '';
+    document.getElementById('inMixed').checked = false;
+    updateInFeePreview();
   } else {
     const date = document.getElementById('outDate').value || todayStr();
     const time = document.getElementById('outTime').value || '';
