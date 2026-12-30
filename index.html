@@ -160,7 +160,7 @@
         </div>
         <div id="inFeePreview" class="hint"></div>
         <button onclick="addEvent('in')" class="btn-primary w-full mt-3 py-2 rounded-lg font-bold text-sm">입고 등록</button>
-        <p class="hint">※ 하차비는 컨테이너 1회당 고정 비용입니다. 입고 상품은 제품별 재고에서도 BOX 입고를 등록해야 보관 PLT와 보관료에 반영됩니다.</p>
+        <p class="hint">※ 기본 하차비는 컨테이너 1회 기준입니다. 혼적 등 개별 요금은 관리자 입출고 내역의 수정에서 변경하세요. 입고 상품은 제품별 재고에서도 BOX 입고를 등록해야 보관 PLT와 보관료에 반영됩니다.</p>
       </div>
 
       <div class="card p-4">
@@ -497,7 +497,8 @@ function boxRate(e){
 function eventFee(e){
   if(e.type === 'in'){
     const size = e.containerSize || '20ft';
-    return state.settings.containerFee[size] || 0;
+    const custom = e.unloadFeeOverride;
+    return Number.isSafeInteger(custom) && custom >= 0 ? custom : (state.settings.containerFee[size] || 0);
   }
   if(e.method === 'box') return (e.count || 0) * boxRate(e);
   if(e.method === 'courier'){
@@ -979,13 +980,14 @@ function renderSettlement(){
   const inRange = state.events.filter(e => e.type==='in' && e.date>=from && e.date<=to);
   const outRange = state.events.filter(e => e.type==='out' && e.date>=from && e.date<=to);
 
-  // 입고: 컨테이너 규격별로 그룹핑 (규격당 고정비)
+  // 입고: 컨테이너 규격과 실제 적용 금액별로 집계
   const inGroups = {};
   inRange.forEach(e=>{
-    const key = e.containerSize || '20ft';
-    if(!inGroups[key]) inGroups[key] = { count:0, total:0 };
+    const size = e.containerSize || '20ft', rate = eventFee(e);
+    const key = size + ':' + rate;
+    if(!inGroups[key]) inGroups[key] = { size, rate, count:0, total:0 };
     inGroups[key].count += 1;
-    inGroups[key].total += eventFee(e);
+    inGroups[key].total += rate;
   });
 
   // 출고: 방식별로 그룹핑
@@ -1036,9 +1038,9 @@ function renderSettlement(){
 
   // 1) 입출고 비용 섹션 (하차비 + 출고비 + 택배비)
   let logisticsRows = '';
-  Object.entries(inGroups).forEach(([size, g]) => {
+  Object.values(inGroups).forEach(g => {
+    const {size, rate} = g;
     const sizeLabel = size === '40ft' ? '40FT' : '20FT';
-    const rate = state.settings.containerFee[size] || 0;
     logisticsRows += rowHtml(`입고 하차비 (${sizeLabel} 컨테이너)`, `${g.count}회 × ${won(rate)}`, g.total);
   });
   if(outGroups.korean.qty > 0) logisticsRows += rowHtml('출고비 (한국파렛트)', `${outGroups.korean.qty} PLT × ${won(state.settings.outboundFee.korean)}`, outGroups.korean.total);
